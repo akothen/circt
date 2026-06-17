@@ -5831,23 +5831,6 @@ def z3_unroll(circuit: Circuit,
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Circuit specifications
-# ─────────────────────────────────────────────────────────────────────────────
-
-def z3_spec_gcd() -> "tuple":
-    """Z3 recursive specification for Euclidean GCD."""
-    _need_z3()
-    gcd = _z3.RecFunction("spec_gcd",
-                          _z3.BitVecSort(32), _z3.BitVecSort(32),
-                          _z3.BitVecSort(32))
-    a, b = _z3.BitVecs("spec_a spec_b", 32)
-    _z3.RecAddDefinition(gcd, [a, b],
-        _z3.If(_z3.SRem(a, b) == _z3.BitVecVal(0, 32), b,
-               gcd(b, _z3.SRem(a, b))))
-    return gcd, a, b
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Verification helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -5914,44 +5897,6 @@ def z3_bounded_equiv(c_io: Circuit, c_ooo: Circuit,
     if not props: return "SKIPPED  (no comparable output ports found)"
     return z3_verify(_z3.And(*props), assumptions=assumptions,
                      timeout_ms=timeout_ms)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Concrete evaluation helpers
-# ─────────────────────────────────────────────────────────────────────────────
-
-def z3_run_concrete(circuit: Circuit, inputs: dict, k: int = 64) -> "dict | None":
-    """Run a circuit with concrete inputs; return the first output produced."""
-    _need_z3()
-    typed_inputs = {}
-    for v in circuit._inputs:
-        if v.name in inputs:
-            typed_inputs[v.name] = z3_lit(inputs[v.name], v.type)
-
-    if not circuit._wires:
-        env = z3_eval(circuit, inputs=typed_inputs)
-        return {n: _z3_to_py(env.get(v)) for n, v in circuit._outputs}
-
-    steps = z3_unroll(circuit, k=k, inputs=typed_inputs)
-    for step in steps:
-        cond_simple = _z3.simplify(step.exit_cond)
-        if _z3.is_true(cond_simple):
-            return {n: _z3_to_py(_z3.simplify(e))
-                    for n, e in step.exit_vals.items()}
-    return None
-
-
-def _z3_to_py(expr) -> "int | bool | float | tuple | None":
-    if expr is None:          return None
-    if _z3.is_true(expr):     return True
-    if _z3.is_false(expr):    return False
-    if _z3.is_bv_value(expr): return expr.as_long()
-    if _z3.is_fp(expr) or _z3.is_fp_value(expr):
-        try:    return float(expr.as_decimal(10).rstrip('?'))
-        except: return str(expr)
-    if hasattr(expr, "num_args") and expr.num_args() > 0:
-        return tuple(_z3_to_py(expr.arg(i)) for i in range(expr.num_args()))
-    return str(expr)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
